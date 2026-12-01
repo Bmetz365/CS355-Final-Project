@@ -1,7 +1,7 @@
 /*
  * ============================================================================
  * Project:     Terminal Mario with ASCII Sprites (ncurses)
- * Authors:     [Partner A Name] & [Partner B Name]
+ * Author:      Brennan Metz (Bmetz365)
  * Description: Side-scrolling terminal platformer featuring multi-line ASCII
  *              sprites, jumping animations, AABB bounding-box collision,
  *              Star invincibility power-ups, speed selection, and a castle goal.
@@ -113,7 +113,7 @@ typedef struct {
 /*
  * ============================================================================
  * Function:    init_terminal
- * Author:      [Partner A]
+ * Author:      Brennan Metz (Bmetz365)
  * Description: Initializes ncurses window settings, input modes, and color pairs.
  * ============================================================================
  */
@@ -138,7 +138,7 @@ void init_terminal(void) {
 /*
  * ============================================================================
  * Function:    select_speed
- * Author:      [Partner A]
+ * Author:      Brennan Metz (Bmetz365)
  * Description: Displays a startup menu allowing the player to choose the
  *              constant speed (frame delay in microseconds) of the game.
  * ============================================================================
@@ -173,7 +173,7 @@ int select_speed(void) {
 /*
  * ============================================================================
  * Function:    init_entities
- * Author:      [Partner B]
+ * Author:      Brennan Metz (Bmetz365)
  * Description: Resets Mario, obstacle pool, and Star power-up to default states.
  * ============================================================================
  */
@@ -198,7 +198,7 @@ void init_entities(Player *mario, Obstacle obstacles[], Star *star) {
 /*
  * ============================================================================
  * Function:    update_player_physics
- * Author:      [Partner B]
+ * Author:      Brennan Metz (Bmetz365)
  * Description: Updates Mario's vertical position using discrete jump velocity
  *              and gravity, and decrements active Star invincibility timers.
  * ============================================================================
@@ -227,7 +227,7 @@ void update_player_physics(Player *mario) {
 /*
  * ============================================================================
  * Function:    update_world
- * Author:      [Partner A & Partner B]
+ * Author:      Brennan Metz (Bmetz365)
  * Description: Scrolls active pipes and Stars leftward, spawns new hazards
  *              with jump-safe spacing, and advances the castle position.
  * ============================================================================
@@ -286,7 +286,7 @@ void update_world(Obstacle obstacles[], Star *star, int distance, int *castle_x)
 /*
  * ============================================================================
  * Function:    check_aabb
- * Author:      [Partner B]
+ * Author:      Brennan Metz (Bmetz365)
  * Description: Performs Axis-Aligned Bounding Box (AABB) overlap detection
  *              between two multi-character sprites anchored at bottom-left.
  * ============================================================================
@@ -305,7 +305,7 @@ int check_aabb(int x1, int y1, int w1, int h1,
 /*
  * ============================================================================
  * Function:    check_collisions
- * Author:      [Partner B]
+ * Author:      Brennan Metz (Bmetz365)
  * Description: Evaluates sprite bounding-box overlaps between Mario, Stars,
  *              Pipes, and the Castle to update win/loss/power-up states.
  * ============================================================================
@@ -347,7 +347,7 @@ void check_collisions(Player *mario, Obstacle obstacles[], Star *star,
 /*
  * ============================================================================
  * Function:    draw_sprite
- * Author:      [Partner A]
+ * Author:      Brennan Metz (Bmetz365)
  * Description: Renders a multi-line ASCII sprite anchored at bottom-left (x, y),
  *              clipping cleanly at screen boundaries and treating spaces as clear.
  * ============================================================================
@@ -373,7 +373,7 @@ void draw_sprite(int bottom_y, int left_x, const char *sprite[],
 /*
  * ============================================================================
  * Function:    render_frame
- * Author:      [Partner A]
+ * Author:      Brennan Metz (Bmetz365)
  * Description: Clears and draws the HUD, ground, pipe sprites, Star sprite,
  *              Castle sprite, and animated Mario sprite onto the screen.
  * ============================================================================
@@ -441,7 +441,7 @@ void render_frame(const Player *mario, const Obstacle obstacles[],
 /*
  * ============================================================================
  * Function:    show_end_screen
- * Author:      [Partner A]
+ * Author:      Brennan Metz (Bmetz365)
  * Description: Displays the final Victory or Game Over banner and waits for
  *              key confirmation before exiting ncurses.
  * ============================================================================
@@ -475,7 +475,7 @@ void show_end_screen(int win, int score) {
 /*
  * ============================================================================
  * Function:    main
- * Author:      [Partner A & Partner B]
+ * Author:      Brennan Metz (Bmetz365)
  * Description: Entry point orchestrating game initialization, input polling,
  *              physics updates, collision resolution, and sprite rendering.
  * ============================================================================

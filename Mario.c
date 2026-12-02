@@ -3,9 +3,10 @@
  * Project:     Terminal Mario with ASCII Sprites & Goombas (ncurses)
  * Author:      Brennan Metz (Bmetz365)
  * Description: Side-scrolling terminal platformer featuring multi-line ASCII
- *              sprites, jumping animations, patrol Goomba enemies with stomp
- *              and squish mechanics, AABB bounding-box collision, Star
- *              invincibility power-ups, speed selection, and a castle goal.
+ *              sprites, jumping animations with input buffering, patrol Goomba
+ *              enemies with stomp and squish mechanics, AABB bounding-box
+ *              collision, Star invincibility power-ups, speed selection, and
+ *              a castle goal.
  * ============================================================================
  */
 
@@ -236,16 +237,19 @@ void init_entities(Player *mario, Obstacle obstacles[], Goomba goombas[], Star *
  * ============================================================================
  * Function:    update_player_physics
  * Author:      Brennan Metz (Bmetz365)
- * Description: Stores previous height, updates Mario's vertical position using
- *              jump velocity and gravity, and ticks Star invincibility timers.
+ * Description: Stores previous height, updates Mario's vertical position with
+ *              half-rate gravity for extended hang time, and ticks Star timers.
  * ============================================================================
  */
-void update_player_physics(Player *mario) {
+void update_player_physics(Player *mario, int distance) {
     mario->prev_y = mario->y;  // Save height before updating position
     mario->y += mario->vy;
 
     if (mario->is_jumping) {
-        mario->vy += 1;  // Gravity pulls downward each tick
+        // Apply gravity every 2nd frame for floatier, easier-to-time pipe jumps
+        if (distance % 2 == 0) {
+            mario->vy += 1;
+        }
     }
 
     if (mario->y >= GROUND_ROW) {
@@ -379,7 +383,7 @@ int check_aabb(int x1, int y1, int w1, int h1,
  * Function:    check_collisions
  * Author:      Brennan Metz (Bmetz365)
  * Description: Evaluates sprite bounding-box overlaps between Mario, Stars,
- *              Pipes, Goombas (stomping whenever airborne/descending), and Castle.
+ *              forgiving Pipe hitboxes, Goombas, and the Castle.
  * ============================================================================
  */
 void check_collisions(Player *mario, Obstacle obstacles[], Goomba goombas[],
@@ -394,11 +398,11 @@ void check_collisions(Player *mario, Obstacle obstacles[], Goomba goombas[],
         mario->score += 50;
     }
 
-    // 2. Check Pipe collision
+    // 2. Check Pipe collision (forgiving inner hitbox avoids unfair edge clips)
     for (int i = 0; i < MAX_OBSTACLES; i++) {
         if (obstacles[i].active &&
             check_aabb(MARIO_X, mario->y, MARIO_W, MARIO_H,
-                       obstacles[i].x, GROUND_ROW, PIPE_W, PIPE_H)) {
+                       obstacles[i].x + 1, GROUND_ROW, PIPE_W - 2, PIPE_H - 1)) {
             if (mario->is_invincible) {
                 obstacles[i].active = 0;
                 mario->score += 25;
@@ -591,8 +595,8 @@ void show_end_screen(int win, int score) {
  * ============================================================================
  * Function:    main
  * Author:      Brennan Metz (Bmetz365)
- * Description: Entry point orchestrating game initialization, input polling,
- *              physics updates, collision resolution, and sprite rendering.
+ * Description: Entry point orchestrating game initialization, buffered jump
+ *              polling, physics updates, collision resolution, and rendering.
  * ============================================================================
  */
 int main(void) {
@@ -611,19 +615,27 @@ int main(void) {
     int castle_x = SCREEN_WIDTH - 2;
     int game_over = 0;
     int win = 0;
+    int jump_buffer = 0;
 
     while (!game_over && !win) {
         int ch = getch();
         if (ch == ' ' || ch == KEY_UP || ch == 'w' || ch == 'W') {
-            if (!mario.is_jumping) {
-                mario.vy = -4;  // Strong upward impulse to clear 3-row pipes
-                mario.is_jumping = 1;
-            }
+            jump_buffer = 3;  // Buffer jump press for 3 frames
         } else if (ch == 'q' || ch == 'Q') {
             break;
         }
 
-        update_player_physics(&mario);
+        if (jump_buffer > 0) {
+            if (!mario.is_jumping) {
+                mario.vy = -3;  // Paired with half-rate gravity for long hang time
+                mario.is_jumping = 1;
+                jump_buffer = 0;
+            } else {
+                jump_buffer--;
+            }
+        }
+
+        update_player_physics(&mario, distance);
         update_world(obstacles, goombas, &star, distance, &castle_x);
         check_collisions(&mario, obstacles, goombas, &star, castle_x, &game_over, &win);
 

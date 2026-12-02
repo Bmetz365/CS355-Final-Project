@@ -1,11 +1,12 @@
 /*
  * ============================================================================
- * Project:     Terminal Mario with ASCII Sprites, Goombas
+ * Project:     Terminal Mario with ASCII Sprites, Goombas & Konami Easter Egg
  * Author:      Brennan Metz (Bmetz365)
  * Description: Side-scrolling terminal platformer featuring multi-line ASCII
  *              sprites, jumping animations with input buffering, patrol Goomba
  *              enemies with stomp/squish mechanics, AABB collision, Star
- *              power-ups, and a castle.
+ *              power-ups, a hidden Konami Code Fire Mario mode, session high-
+ *              score tracking, a replay loop, and a castle goal.
  * ============================================================================
  */
 
@@ -601,19 +602,21 @@ void draw_sprite(int bottom_y, int left_x, const char *sprite[],
  * ============================================================================
  * Function:    render_frame
  * Author:      Brennan Metz (Bmetz365)
- * Description: Clears and draws the HUD, ground, pipes, Goombas, fireballs,
- *              Star, Castle, and standard or Konami Fire Mario sprite.
+ * Description: Clears and draws the HUD (with session high score), ground,
+ *              pipes, Goombas, fireballs, Star, Castle, and Mario sprite.
  * ============================================================================
  */
 void render_frame(const Player *mario, const Obstacle obstacles[],
                   const Goomba goombas[], const Fireball fireballs[],
-                  const Star *star, int distance, int castle_x) {
+                  const Star *star, int distance, int castle_x,
+                  int high_score) {
     erase();
     box(stdscr, 0, 0);
 
     // Draw HUD
     mvprintw(1, 3, "SCORE: %04d", mario->score);
-    mvprintw(1, 24, "DISTANCE: %d / %d", distance, WIN_DISTANCE);
+    mvprintw(1, 17, "BEST: %04d", high_score);
+    mvprintw(1, 30, "DIST: %d/%d", distance, WIN_DISTANCE);
 
     if (mario->konami_mode) {
         attron(COLOR_PAIR(COLOR_INVINCIBLE) | A_BOLD);
@@ -621,7 +624,7 @@ void render_frame(const Player *mario, const Obstacle obstacles[],
         attroff(COLOR_PAIR(COLOR_INVINCIBLE) | A_BOLD);
     } else if (mario->is_invincible) {
         attron(COLOR_PAIR(COLOR_INVINCIBLE) | A_BOLD);
-        mvprintw(1, 50, "STAR POWER: %d", mario->star_timer);
+        mvprintw(1, 50, "STAR POWER: %03d", mario->star_timer);
         attroff(COLOR_PAIR(COLOR_INVINCIBLE) | A_BOLD);
     } else {
         mvprintw(1, 50, "STATUS: NORMAL");
@@ -700,107 +703,136 @@ void render_frame(const Player *mario, const Obstacle obstacles[],
  * ============================================================================
  * Function:    show_end_screen
  * Author:      Brennan Metz (Bmetz365)
- * Description: Displays the final Victory or Game Over banner and waits for
- *              key confirmation before exiting ncurses.
+ * Description: Displays the final Victory or Game Over banner, session high
+ *              score, and prompts to press [R] to replay or [Q] to quit.
  * ============================================================================
  */
-void show_end_screen(int win, int score) {
+int show_end_screen(int win, int score, int high_score) {
     erase();
     box(stdscr, 0, 0);
 
     if (win) {
         attron(COLOR_PAIR(COLOR_INVINCIBLE) | A_BOLD);
+        mvprintw(7, 20, "************************************");
+        mvprintw(8, 20, "*   VICTORY! YOU REACHED CASTLE!   *");
         mvprintw(9, 20, "************************************");
-        mvprintw(10, 20, "*   VICTORY! YOU REACHED CASTLE!   *");
-        mvprintw(11, 20, "************************************");
         attroff(COLOR_PAIR(COLOR_INVINCIBLE) | A_BOLD);
     } else {
         attron(COLOR_PAIR(COLOR_MARIO) | A_BOLD);
+        mvprintw(7, 24, "============================");
+        mvprintw(8, 24, "         GAME OVER          ");
         mvprintw(9, 24, "============================");
-        mvprintw(10, 24, "         GAME OVER          ");
-        mvprintw(11, 24, "============================");
         attroff(COLOR_PAIR(COLOR_MARIO) | A_BOLD);
     }
 
-    mvprintw(14, 30, "Final Score: %d", score);
-    mvprintw(17, 24, "Press any key to exit...");
+    mvprintw(12, 28, "Final Score: %04d", score);
+    mvprintw(13, 28, "High Score:  %04d", high_score);
+
+    if (score > 0 && score == high_score) {
+        attron(COLOR_PAIR(COLOR_INVINCIBLE) | A_BOLD);
+        mvprintw(15, 30, "NEW HIGH SCORE!");
+        attroff(COLOR_PAIR(COLOR_INVINCIBLE) | A_BOLD);
+    }
+
+    mvprintw(18, 19, "Press [R] to Play Again or [Q] to Quit");
     refresh();
 
     nodelay(stdscr, FALSE);
-    getch();
+    while (1) {
+        int ch = getch();
+        if (ch == 'r' || ch == 'R') {
+            nodelay(stdscr, TRUE);
+            return 1;
+        }
+        if (ch == 'q' || ch == 'Q') {
+            return 0;
+        }
+    }
 }
 
 /*
  * ============================================================================
  * Function:    main
  * Author:      Brennan Metz (Bmetz365)
- * Description: Entry point orchestrating game initialization, Konami Code
- *              unlocks, buffered jump/fireball polling, physics, and rendering.
+ * Description: Entry point orchestrating game initialization, replay loop,
+ *              session high score, Konami Code unlocks, and rendering.
  * ============================================================================
  */
 int main(void) {
     srand((unsigned int)time(NULL));
     init_terminal();
 
-    int konami_unlocked = 0;
-    int frame_delay = select_speed(&konami_unlocked);
+    int high_score = 0;
+    int play_again = 1;
 
-    Player mario;
-    Obstacle obstacles[MAX_OBSTACLES];
-    Goomba goombas[MAX_GOOMBAS];
-    Fireball fireballs[MAX_FIREBALLS];
-    Star star;
-    init_entities(&mario, obstacles, goombas, fireballs, &star, konami_unlocked);
+    while (play_again) {
+        int konami_unlocked = 0;
+        int frame_delay = select_speed(&konami_unlocked);
 
-    int distance = 0;
-    int castle_x = SCREEN_WIDTH - 2;
-    int game_over = 0;
-    int win = 0;
-    int jump_buffer = 0;
+        Player mario;
+        Obstacle obstacles[MAX_OBSTACLES];
+        Goomba goombas[MAX_GOOMBAS];
+        Fireball fireballs[MAX_FIREBALLS];
+        Star star;
+        init_entities(&mario, obstacles, goombas, fireballs, &star, konami_unlocked);
 
-    while (!game_over && !win) {
-        int ch = getch();
-        if (ch == ' ' || ch == KEY_UP || ch == 'w' || ch == 'W') {
-            jump_buffer = 3;
-        } else if ((ch == 'f' || ch == 'F') && mario.konami_mode) {
-            // Launch Fireball in Konami Fire Mario mode
-            for (int i = 0; i < MAX_FIREBALLS; i++) {
-                if (!fireballs[i].active) {
-                    fireballs[i].active = 1;
-                    fireballs[i].x = MARIO_X + MARIO_W;
-                    fireballs[i].y = mario.y - 1;
-                    break;
+        int distance = 0;
+        int castle_x = SCREEN_WIDTH - 2;
+        int game_over = 0;
+        int win = 0;
+        int jump_buffer = 0;
+        int quit_early = 0;
+
+        while (!game_over && !win) {
+            int ch = getch();
+            if (ch == ' ' || ch == KEY_UP || ch == 'w' || ch == 'W') {
+                jump_buffer = 3;
+            } else if ((ch == 'f' || ch == 'F') && mario.konami_mode) {
+                // Launch Fireball in Konami Fire Mario mode
+                for (int i = 0; i < MAX_FIREBALLS; i++) {
+                    if (!fireballs[i].active) {
+                        fireballs[i].active = 1;
+                        fireballs[i].x = MARIO_X + MARIO_W;
+                        fireballs[i].y = mario.y - 1;
+                        break;
+                    }
+                }
+            } else if (ch == 'q' || ch == 'Q') {
+                quit_early = 1;
+                break;
+            }
+
+            if (jump_buffer > 0) {
+                if (!mario.is_jumping) {
+                    mario.vy = -3;
+                    mario.is_jumping = 1;
+                    jump_buffer = 0;
+                } else {
+                    jump_buffer--;
                 }
             }
-        } else if (ch == 'q' || ch == 'Q') {
+
+            update_player_physics(&mario, distance);
+            update_world(obstacles, goombas, fireballs, &star, distance, &castle_x);
+            check_collisions(&mario, obstacles, goombas, fireballs, &star,
+                             castle_x, &game_over, &win);
+
+            distance++;
+            mario.score++;
+            if (mario.score > high_score) {
+                high_score = mario.score;
+            }
+
+            render_frame(&mario, obstacles, goombas, fireballs, &star,
+                         distance, castle_x, high_score);
+            usleep((useconds_t)frame_delay);
+        }
+
+        if (quit_early) {
             break;
         }
 
-        if (jump_buffer > 0) {
-            if (!mario.is_jumping) {
-                mario.vy = -3;
-                mario.is_jumping = 1;
-                jump_buffer = 0;
-            } else {
-                jump_buffer--;
-            }
-        }
-
-        update_player_physics(&mario, distance);
-        update_world(obstacles, goombas, fireballs, &star, distance, &castle_x);
-        check_collisions(&mario, obstacles, goombas, fireballs, &star,
-                         castle_x, &game_over, &win);
-
-        distance++;
-        mario.score++;
-
-        render_frame(&mario, obstacles, goombas, fireballs, &star,
-                     distance, castle_x);
-        usleep((useconds_t)frame_delay);
-    }
-
-    if (game_over || win) {
-        show_end_screen(win, mario.score);
+        play_again = show_end_screen(win, mario.score, high_score);
     }
 
     endwin();

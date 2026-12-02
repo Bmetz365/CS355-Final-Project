@@ -1,10 +1,11 @@
 /*
  * ============================================================================
- * Project:     Terminal Mario with ASCII Sprites (ncurses)
+ * Project:     Terminal Mario with ASCII Sprites & Goombas (ncurses)
  * Author:      Brennan Metz (Bmetz365)
  * Description: Side-scrolling terminal platformer featuring multi-line ASCII
- *              sprites, jumping animations, AABB bounding-box collision,
- *              Star invincibility power-ups, speed selection, and a castle goal.
+ *              sprites, jumping animations, patrol Goomba enemies with stomp
+ *              mechanics, AABB bounding-box collision, Star invincibility
+ *              power-ups, speed selection, and a castle goal.
  * ============================================================================
  */
 
@@ -25,6 +26,7 @@
 
 // Entity Configurations
 #define MAX_OBSTACLES  3
+#define MAX_GOOMBAS    2
 #define STAR_DURATION  120  // Frames of invincibility
 
 // Sprite Dimensions
@@ -32,6 +34,8 @@
 #define MARIO_H        3
 #define PIPE_W         4
 #define PIPE_H         3
+#define GOOMBA_W       4
+#define GOOMBA_H       2
 #define STAR_W         3
 #define STAR_H         2
 #define CASTLE_W       9
@@ -44,6 +48,7 @@
 #define COLOR_STAR       4
 #define COLOR_GROUND     5
 #define COLOR_CASTLE     6
+#define COLOR_GOOMBA     7
 
 // ============================================================================
 // ASCII Art Sprite Definitions (Anchored at Bottom-Left)
@@ -71,6 +76,16 @@ const char *PIPE_SPRITE[PIPE_H] = {
     "[==]",
     " || ",
     " || "
+};
+
+const char *GOOMBA_1[GOOMBA_H] = {
+    "/oo\\",
+    " /\\ "
+};
+
+const char *GOOMBA_2[GOOMBA_H] = {
+    "/oo\\",
+    " \\/ "
 };
 
 const char *STAR_SPRITE[STAR_H] = {
@@ -106,6 +121,11 @@ typedef struct {
 
 typedef struct {
     int x;
+    int active;
+} Goomba;
+
+typedef struct {
+    int x;
     int y;
     int active;
 } Star;
@@ -132,6 +152,7 @@ void init_terminal(void) {
         init_pair(COLOR_STAR,       COLOR_CYAN,    COLOR_BLACK);
         init_pair(COLOR_GROUND,     COLOR_WHITE,   COLOR_BLACK);
         init_pair(COLOR_CASTLE,     COLOR_MAGENTA, COLOR_BLACK);
+        init_pair(COLOR_GOOMBA,     COLOR_YELLOW,  COLOR_BLACK);
     }
 }
 
@@ -158,7 +179,8 @@ int select_speed(void) {
         mvprintw(12, 24, "[2] Fast    (Standard Arcade)");
         mvprintw(13, 24, "[3] Turbo   (Expert Reflexes)");
         mvprintw(16, 22, "Controls: [SPACE] or [UP] to Jump");
-        mvprintw(17, 22, "          [Q] to Quit");
+        mvprintw(17, 22, "          Stomp Goombas from above!");
+        mvprintw(18, 22, "          [Q] to Quit");
         refresh();
         choice = getch();
     }
@@ -174,10 +196,11 @@ int select_speed(void) {
  * ============================================================================
  * Function:    init_entities
  * Author:      Brennan Metz (Bmetz365)
- * Description: Resets Mario, obstacle pool, and Star power-up to default states.
+ * Description: Resets Mario, pipe obstacles, Goomba enemies, and Star
+ *              power-up to default starting states.
  * ============================================================================
  */
-void init_entities(Player *mario, Obstacle obstacles[], Star *star) {
+void init_entities(Player *mario, Obstacle obstacles[], Goomba goombas[], Star *star) {
     mario->y = GROUND_ROW;
     mario->vy = 0;
     mario->is_jumping = 0;
@@ -188,6 +211,11 @@ void init_entities(Player *mario, Obstacle obstacles[], Star *star) {
     for (int i = 0; i < MAX_OBSTACLES; i++) {
         obstacles[i].active = 0;
         obstacles[i].x = 0;
+    }
+
+    for (int i = 0; i < MAX_GOOMBAS; i++) {
+        goombas[i].active = 0;
+        goombas[i].x = 0;
     }
 
     star->active = 0;
@@ -228,44 +256,72 @@ void update_player_physics(Player *mario) {
  * ============================================================================
  * Function:    update_world
  * Author:      Brennan Metz (Bmetz365)
- * Description: Scrolls active pipes and Stars leftward, spawns new hazards
- *              with jump-safe spacing, and advances the castle position.
+ * Description: Scrolls pipes, patrolling Goombas, and Stars leftward, spawns
+ *              new hazards with jump-safe spacing, and advances the castle.
  * ============================================================================
  */
-void update_world(Obstacle obstacles[], Star *star, int distance, int *castle_x) {
-    // Move existing pipes leftward
+void update_world(Obstacle obstacles[], Goomba goombas[], Star *star,
+                  int distance, int *castle_x) {
+    // 1. Move existing pipes leftward (1 col/frame)
     for (int i = 0; i < MAX_OBSTACLES; i++) {
         if (obstacles[i].active) {
             obstacles[i].x--;
-            // Deactivate once entire sprite scrolls off left border
             if (obstacles[i].x + PIPE_W < 1) {
                 obstacles[i].active = 0;
             }
         }
     }
 
-    // Spawn new pipes if castle is not yet approaching
+    // 2. Move patrolling Goombas leftward (2 cols/frame so they walk faster than ground)
+    for (int i = 0; i < MAX_GOOMBAS; i++) {
+        if (goombas[i].active) {
+            goombas[i].x -= 2;
+            if (goombas[i].x + GOOMBA_W < 1) {
+                goombas[i].active = 0;
+            }
+        }
+    }
+
+    // 3. Spawn new pipes and Goombas if castle is not yet approaching
     if (distance < CASTLE_SPAWN - 15) {
-        int rightmost_x = 0;
+        int rightmost_hazard = 0;
         for (int i = 0; i < MAX_OBSTACLES; i++) {
-            if (obstacles[i].active && obstacles[i].x > rightmost_x) {
-                rightmost_x = obstacles[i].x;
+            if (obstacles[i].active && obstacles[i].x > rightmost_hazard) {
+                rightmost_hazard = obstacles[i].x;
+            }
+        }
+        for (int i = 0; i < MAX_GOOMBAS; i++) {
+            if (goombas[i].active && goombas[i].x > rightmost_hazard) {
+                rightmost_hazard = goombas[i].x;
             }
         }
 
-        // Maintain at least 28 columns between pipes so jumps are clearable
-        if (rightmost_x < SCREEN_WIDTH - 28 && (rand() % 100 < 12)) {
-            for (int i = 0; i < MAX_OBSTACLES; i++) {
-                if (!obstacles[i].active) {
-                    obstacles[i].active = 1;
-                    obstacles[i].x = SCREEN_WIDTH - 2;
-                    break;
+        // Maintain safe spacing between pipes and Goombas
+        if (rightmost_hazard < SCREEN_WIDTH - 26) {
+            int roll = rand() % 100;
+            if (roll < 10) {
+                // Spawn Pipe
+                for (int i = 0; i < MAX_OBSTACLES; i++) {
+                    if (!obstacles[i].active) {
+                        obstacles[i].active = 1;
+                        obstacles[i].x = SCREEN_WIDTH - 2;
+                        break;
+                    }
+                }
+            } else if (roll < 18) {
+                // Spawn Goomba
+                for (int i = 0; i < MAX_GOOMBAS; i++) {
+                    if (!goombas[i].active) {
+                        goombas[i].active = 1;
+                        goombas[i].x = SCREEN_WIDTH - 2;
+                        break;
+                    }
                 }
             }
         }
     }
 
-    // Update Star power-up movement and random spawning
+    // 4. Update Star power-up movement and random spawning
     if (star->active) {
         star->x--;
         if (star->x + STAR_W < 1) {
@@ -277,7 +333,7 @@ void update_world(Obstacle obstacles[], Star *star, int distance, int *castle_x)
         star->y = GROUND_ROW - 4;
     }
 
-    // Scroll Castle into view near end of level
+    // 5. Scroll Castle into view near end of level
     if (distance >= CASTLE_SPAWN) {
         (*castle_x)--;
     }
@@ -307,11 +363,11 @@ int check_aabb(int x1, int y1, int w1, int h1,
  * Function:    check_collisions
  * Author:      Brennan Metz (Bmetz365)
  * Description: Evaluates sprite bounding-box overlaps between Mario, Stars,
- *              Pipes, and the Castle to update win/loss/power-up states.
+ *              Pipes, Goombas (including stomping from above), and the Castle.
  * ============================================================================
  */
-void check_collisions(Player *mario, Obstacle obstacles[], Star *star,
-                      int castle_x, int *game_over, int *win) {
+void check_collisions(Player *mario, Obstacle obstacles[], Goomba goombas[],
+                      Star *star, int castle_x, int *game_over, int *win) {
     // 1. Check Star pickup
     if (star->active &&
         check_aabb(MARIO_X, mario->y, MARIO_W, MARIO_H,
@@ -328,7 +384,6 @@ void check_collisions(Player *mario, Obstacle obstacles[], Star *star,
             check_aabb(MARIO_X, mario->y, MARIO_W, MARIO_H,
                        obstacles[i].x, GROUND_ROW, PIPE_W, PIPE_H)) {
             if (mario->is_invincible) {
-                // Smash through pipe while invincible
                 obstacles[i].active = 0;
                 mario->score += 25;
             } else {
@@ -338,7 +393,27 @@ void check_collisions(Player *mario, Obstacle obstacles[], Star *star,
         }
     }
 
-    // 3. Check Castle arrival
+    // 3. Check Goomba collision (Stomp if falling from above, else defeat)
+    for (int i = 0; i < MAX_GOOMBAS; i++) {
+        if (goombas[i].active &&
+            check_aabb(MARIO_X, mario->y, MARIO_W, MARIO_H,
+                       goombas[i].x, GROUND_ROW, GOOMBA_W, GOOMBA_H)) {
+            if (mario->is_invincible) {
+                goombas[i].active = 0;
+                mario->score += 50;
+            } else if (mario->vy > 0 && mario->y <= GROUND_ROW - 1) {
+                // Mario is descending onto the Goomba: stomp & bounce!
+                goombas[i].active = 0;
+                mario->vy = -2;
+                mario->score += 100;
+            } else {
+                *game_over = 1;
+                return;
+            }
+        }
+    }
+
+    // 4. Check Castle arrival
     if (castle_x <= MARIO_X + 2) {
         *win = 1;
     }
@@ -374,12 +449,13 @@ void draw_sprite(int bottom_y, int left_x, const char *sprite[],
  * ============================================================================
  * Function:    render_frame
  * Author:      Brennan Metz (Bmetz365)
- * Description: Clears and draws the HUD, ground, pipe sprites, Star sprite,
- *              Castle sprite, and animated Mario sprite onto the screen.
+ * Description: Clears and draws the HUD, ground, pipe sprites, animated Goomba
+ *              sprites, Star sprite, Castle sprite, and animated Mario sprite.
  * ============================================================================
  */
 void render_frame(const Player *mario, const Obstacle obstacles[],
-                  const Star *star, int distance, int castle_x) {
+                  const Goomba goombas[], const Star *star,
+                  int distance, int castle_x) {
     erase();
     box(stdscr, 0, 0);
 
@@ -408,6 +484,15 @@ void render_frame(const Player *mario, const Obstacle obstacles[],
         if (obstacles[i].active) {
             draw_sprite(GROUND_ROW, obstacles[i].x, PIPE_SPRITE,
                         PIPE_H, PIPE_W, COLOR_PIPE);
+        }
+    }
+
+    // Draw Animated Goomba Sprites
+    const char **current_goomba = ((distance / 2) % 2 == 0) ? GOOMBA_1 : GOOMBA_2;
+    for (int i = 0; i < MAX_GOOMBAS; i++) {
+        if (goombas[i].active) {
+            draw_sprite(GROUND_ROW, goombas[i].x, current_goomba,
+                        GOOMBA_H, GOOMBA_W, COLOR_GOOMBA);
         }
     }
 
@@ -488,8 +573,9 @@ int main(void) {
 
     Player mario;
     Obstacle obstacles[MAX_OBSTACLES];
+    Goomba goombas[MAX_GOOMBAS];
     Star star;
-    init_entities(&mario, obstacles, &star);
+    init_entities(&mario, obstacles, goombas, &star);
 
     int distance = 0;
     int castle_x = SCREEN_WIDTH - 2;
@@ -508,13 +594,13 @@ int main(void) {
         }
 
         update_player_physics(&mario);
-        update_world(obstacles, &star, distance, &castle_x);
-        check_collisions(&mario, obstacles, &star, castle_x, &game_over, &win);
+        update_world(obstacles, goombas, &star, distance, &castle_x);
+        check_collisions(&mario, obstacles, goombas, &star, castle_x, &game_over, &win);
 
         distance++;
         mario.score++;
 
-        render_frame(&mario, obstacles, &star, distance, castle_x);
+        render_frame(&mario, obstacles, goombas, &star, distance, castle_x);
         usleep((useconds_t)frame_delay);
     }
 

@@ -4,8 +4,8 @@
  * Author:      Brennan Metz (Bmetz365)
  * Description: Side-scrolling terminal platformer featuring multi-line ASCII
  *              sprites, jumping animations, patrol Goomba enemies with stomp
- *              mechanics, AABB bounding-box collision, Star invincibility
- *              power-ups, speed selection, and a castle goal.
+ *              and squish mechanics, AABB bounding-box collision, Star
+ *              invincibility power-ups, speed selection, and a castle goal.
  * ============================================================================
  */
 
@@ -88,6 +88,11 @@ const char *GOOMBA_2[GOOMBA_H] = {
     " \\/ "
 };
 
+const char *GOOMBA_SQUISHED[GOOMBA_H] = {
+    "    ",
+    "____"
+};
+
 const char *STAR_SPRITE[STAR_H] = {
     "/*\\",
     "\\_/"
@@ -107,6 +112,7 @@ const char *CASTLE_SPRITE[CASTLE_H] = {
 
 typedef struct {
     int y;
+    int prev_y;        // Tracks height on previous frame for accurate stomps
     int vy;
     int is_jumping;
     int is_invincible;
@@ -122,6 +128,7 @@ typedef struct {
 typedef struct {
     int x;
     int active;
+    int squish_timer;  // > 0 when stomped flat before disappearing
 } Goomba;
 
 typedef struct {
@@ -179,7 +186,7 @@ int select_speed(void) {
         mvprintw(12, 24, "[2] Fast    (Standard Arcade)");
         mvprintw(13, 24, "[3] Turbo   (Expert Reflexes)");
         mvprintw(16, 22, "Controls: [SPACE] or [UP] to Jump");
-        mvprintw(17, 22, "          Stomp Goombas from above!");
+        mvprintw(17, 22, "          Jump on Goombas to stomp!");
         mvprintw(18, 22, "          [Q] to Quit");
         refresh();
         choice = getch();
@@ -202,6 +209,7 @@ int select_speed(void) {
  */
 void init_entities(Player *mario, Obstacle obstacles[], Goomba goombas[], Star *star) {
     mario->y = GROUND_ROW;
+    mario->prev_y = GROUND_ROW;
     mario->vy = 0;
     mario->is_jumping = 0;
     mario->is_invincible = 0;
@@ -216,6 +224,7 @@ void init_entities(Player *mario, Obstacle obstacles[], Goomba goombas[], Star *
     for (int i = 0; i < MAX_GOOMBAS; i++) {
         goombas[i].active = 0;
         goombas[i].x = 0;
+        goombas[i].squish_timer = 0;
     }
 
     star->active = 0;
@@ -227,11 +236,12 @@ void init_entities(Player *mario, Obstacle obstacles[], Goomba goombas[], Star *
  * ============================================================================
  * Function:    update_player_physics
  * Author:      Brennan Metz (Bmetz365)
- * Description: Updates Mario's vertical position using discrete jump velocity
- *              and gravity, and decrements active Star invincibility timers.
+ * Description: Stores previous height, updates Mario's vertical position using
+ *              jump velocity and gravity, and ticks Star invincibility timers.
  * ============================================================================
  */
 void update_player_physics(Player *mario) {
+    mario->prev_y = mario->y;  // Save height before updating position
     mario->y += mario->vy;
 
     if (mario->is_jumping) {
@@ -256,8 +266,8 @@ void update_player_physics(Player *mario) {
  * ============================================================================
  * Function:    update_world
  * Author:      Brennan Metz (Bmetz365)
- * Description: Scrolls pipes, patrolling Goombas, and Stars leftward, spawns
- *              new hazards with jump-safe spacing, and advances the castle.
+ * Description: Scrolls pipes, Goombas, and Stars leftward, spawns new hazards
+ *              with jump-safe spacing, and advances the castle.
  * ============================================================================
  */
 void update_world(Obstacle obstacles[], Goomba goombas[], Star *star,
@@ -272,11 +282,16 @@ void update_world(Obstacle obstacles[], Goomba goombas[], Star *star,
         }
     }
 
-    // 2. Move patrolling Goombas leftward (2 cols/frame so they walk faster than ground)
+    // 2. Move Goombas leftward (1 col/frame) & tick squish timer
     for (int i = 0; i < MAX_GOOMBAS; i++) {
         if (goombas[i].active) {
-            goombas[i].x -= 2;
-            if (goombas[i].x + GOOMBA_W < 1) {
+            goombas[i].x--;
+            if (goombas[i].squish_timer > 0) {
+                goombas[i].squish_timer--;
+                if (goombas[i].squish_timer <= 0) {
+                    goombas[i].active = 0;
+                }
+            } else if (goombas[i].x + GOOMBA_W < 1) {
                 goombas[i].active = 0;
             }
         }
@@ -299,7 +314,7 @@ void update_world(Obstacle obstacles[], Goomba goombas[], Star *star,
         // Maintain safe spacing between pipes and Goombas
         if (rightmost_hazard < SCREEN_WIDTH - 26) {
             int roll = rand() % 100;
-            if (roll < 10) {
+            if (roll < 9) {
                 // Spawn Pipe
                 for (int i = 0; i < MAX_OBSTACLES; i++) {
                     if (!obstacles[i].active) {
@@ -308,12 +323,13 @@ void update_world(Obstacle obstacles[], Goomba goombas[], Star *star,
                         break;
                     }
                 }
-            } else if (roll < 18) {
+            } else if (roll < 19) {
                 // Spawn Goomba
                 for (int i = 0; i < MAX_GOOMBAS; i++) {
                     if (!goombas[i].active) {
                         goombas[i].active = 1;
                         goombas[i].x = SCREEN_WIDTH - 2;
+                        goombas[i].squish_timer = 0;
                         break;
                     }
                 }
@@ -363,7 +379,7 @@ int check_aabb(int x1, int y1, int w1, int h1,
  * Function:    check_collisions
  * Author:      Brennan Metz (Bmetz365)
  * Description: Evaluates sprite bounding-box overlaps between Mario, Stars,
- *              Pipes, Goombas (including stomping from above), and the Castle.
+ *              Pipes, Goombas (stomping whenever airborne/descending), and Castle.
  * ============================================================================
  */
 void check_collisions(Player *mario, Obstacle obstacles[], Goomba goombas[],
@@ -393,19 +409,31 @@ void check_collisions(Player *mario, Obstacle obstacles[], Goomba goombas[],
         }
     }
 
-    // 3. Check Goomba collision (Stomp if falling from above, else defeat)
+    // 3. Check Goomba collision
     for (int i = 0; i < MAX_GOOMBAS; i++) {
-        if (goombas[i].active &&
+        if (!goombas[i].active || goombas[i].squish_timer > 0) {
+            continue;
+        }
+
+        // First check generous stomp box if Mario was in the air on this or previous tick
+        int was_airborne = (mario->is_jumping || mario->y < GROUND_ROW || mario->prev_y < GROUND_ROW);
+        if (was_airborne &&
             check_aabb(MARIO_X, mario->y, MARIO_W, MARIO_H,
+                       goombas[i].x - 1, GROUND_ROW, GOOMBA_W + 2, GOOMBA_H + 1)) {
+            goombas[i].squish_timer = 6;
+            mario->y = GROUND_ROW - GOOMBA_H;
+            mario->vy = -3;
+            mario->is_jumping = 1;
+            mario->score += 100;
+            continue;
+        }
+
+        // Otherwise check direct ground-level body hit
+        if (check_aabb(MARIO_X, mario->y, MARIO_W, MARIO_H,
                        goombas[i].x, GROUND_ROW, GOOMBA_W, GOOMBA_H)) {
             if (mario->is_invincible) {
-                goombas[i].active = 0;
+                goombas[i].squish_timer = 6;
                 mario->score += 50;
-            } else if (mario->vy > 0 && mario->y <= GROUND_ROW - 1) {
-                // Mario is descending onto the Goomba: stomp & bounce!
-                goombas[i].active = 0;
-                mario->vy = -2;
-                mario->score += 100;
             } else {
                 *game_over = 1;
                 return;
@@ -449,8 +477,8 @@ void draw_sprite(int bottom_y, int left_x, const char *sprite[],
  * ============================================================================
  * Function:    render_frame
  * Author:      Brennan Metz (Bmetz365)
- * Description: Clears and draws the HUD, ground, pipe sprites, animated Goomba
- *              sprites, Star sprite, Castle sprite, and animated Mario sprite.
+ * Description: Clears and draws the HUD, ground, pipe sprites, animated/squished
+ *              Goomba sprites, Star sprite, Castle sprite, and Mario sprite.
  * ============================================================================
  */
 void render_frame(const Player *mario, const Obstacle obstacles[],
@@ -487,11 +515,13 @@ void render_frame(const Player *mario, const Obstacle obstacles[],
         }
     }
 
-    // Draw Animated Goomba Sprites
-    const char **current_goomba = ((distance / 2) % 2 == 0) ? GOOMBA_1 : GOOMBA_2;
+    // Draw Goomba Sprites (Walking cycle or squished frame)
+    const char **walk_goomba = ((distance / 2) % 2 == 0) ? GOOMBA_1 : GOOMBA_2;
     for (int i = 0; i < MAX_GOOMBAS; i++) {
         if (goombas[i].active) {
-            draw_sprite(GROUND_ROW, goombas[i].x, current_goomba,
+            const char **sprite = (goombas[i].squish_timer > 0)
+                                  ? GOOMBA_SQUISHED : walk_goomba;
+            draw_sprite(GROUND_ROW, goombas[i].x, sprite,
                         GOOMBA_H, GOOMBA_W, COLOR_GOOMBA);
         }
     }

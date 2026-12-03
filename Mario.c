@@ -3,10 +3,11 @@
  * Project:     Terminal Mario with ASCII Sprites, Goombas & Konami Easter Egg
  * Author:      Brennan Metz (Bmetz365)
  * Description: Side-scrolling terminal platformer featuring multi-line ASCII
- *              sprites, jumping animations with input buffering, patrol Goomba
- *              enemies with stomp/squish mechanics, AABB collision, Star
- *              power-ups, a hidden Konami Code Fire Mario mode, session high-
- *              score tracking, a replay loop, and a castle goal.
+ *              sprites, parallax sky clouds and distant mountains, jumping
+ *              animations with input buffering, patrol Goomba enemies with
+ *              stomp/squish mechanics, AABB collision, Star power-ups, a
+ *              hidden Konami Code Fire Mario mode, session high-score
+ *              tracking, a replay loop, and a castle goal.
  * ============================================================================
  */
 
@@ -44,6 +45,10 @@
 #define STAR_H         2
 #define CASTLE_W       9
 #define CASTLE_H       5
+#define CLOUD_W        7
+#define CLOUD_H        2
+#define MOUNTAIN_W     9
+#define MOUNTAIN_H     4
 
 // Color Pair IDs
 #define COLOR_MARIO      1
@@ -58,6 +63,18 @@
 // ============================================================================
 // ASCII Art Sprite Definitions (Anchored at Bottom-Left)
 // ============================================================================
+
+const char *CLOUD_SPRITE[CLOUD_H] = {
+    "  .--. ",
+    ".(____)"
+};
+
+const char *MOUNTAIN_SPRITE[MOUNTAIN_H] = {
+    "    ^    ",
+    "   / \\   ",
+    "  / ^ \\  ",
+    " /     \\ "
+};
 
 const char *MARIO_RUN_1[MARIO_H] = {
     " _ ",
@@ -600,10 +617,37 @@ void draw_sprite(int bottom_y, int left_x, const char *sprite[],
 
 /*
  * ============================================================================
+ * Function:    draw_bg_sprite
+ * Author:      Brennan Metz (Bmetz365)
+ * Description: Renders non-bold background scenery sprites (clouds/mountains)
+ *              so they sit visually behind foreground gameplay entities.
+ * ============================================================================
+ */
+void draw_bg_sprite(int bottom_y, int left_x, const char *sprite[],
+                    int height, int width, int color_pair) {
+    attron(COLOR_PAIR(color_pair));
+    for (int r = 0; r < height; r++) {
+        int draw_y = bottom_y - (height - 1) + r;
+        if (draw_y < 2 || draw_y > GROUND_ROW) continue;
+
+        for (int c = 0; c < width; c++) {
+            int draw_x = left_x + c;
+            char ch = sprite[r][c];
+            if (ch != ' ' && draw_x > 0 && draw_x < SCREEN_WIDTH - 1) {
+                mvaddch(draw_y, draw_x, ch);
+            }
+        }
+    }
+    attroff(COLOR_PAIR(color_pair));
+}
+
+/*
+ * ============================================================================
  * Function:    render_frame
  * Author:      Brennan Metz (Bmetz365)
- * Description: Clears and draws the HUD (with session high score), ground,
- *              pipes, Goombas, fireballs, Star, Castle, and Mario sprite.
+ * Description: Clears and draws the HUD (with session high score), parallax
+ *              clouds and mountains, ground, pipes, Goombas, fireballs, Star,
+ *              Castle, and Mario sprite.
  * ============================================================================
  */
 void render_frame(const Player *mario, const Obstacle obstacles[],
@@ -629,6 +673,24 @@ void render_frame(const Player *mario, const Obstacle obstacles[],
     } else {
         mvprintw(1, 50, "STATUS: NORMAL");
     }
+
+    // Draw Parallax Distant Mountains (scroll at 1/4 foreground speed)
+    int mtn_span = SCREEN_WIDTH + MOUNTAIN_W;
+    int mtn1_x = SCREEN_WIDTH - ((distance / 4) % mtn_span);
+    int mtn2_x = SCREEN_WIDTH - (((distance / 4) + (mtn_span / 2)) % mtn_span);
+    draw_bg_sprite(GROUND_ROW, mtn1_x, MOUNTAIN_SPRITE,
+                   MOUNTAIN_H, MOUNTAIN_W, COLOR_PIPE);
+    draw_bg_sprite(GROUND_ROW, mtn2_x, MOUNTAIN_SPRITE,
+                   MOUNTAIN_H, MOUNTAIN_W, COLOR_STAR);
+
+    // Draw Parallax Sky Clouds (scroll at 1/3 foreground speed)
+    int cloud_span = SCREEN_WIDTH + CLOUD_W;
+    int cloud1_x = SCREEN_WIDTH - ((distance / 3) % cloud_span);
+    int cloud2_x = SCREEN_WIDTH - (((distance / 3) + (cloud_span / 3)) % cloud_span);
+    int cloud3_x = SCREEN_WIDTH - (((distance / 3) + (2 * cloud_span / 3)) % cloud_span);
+    draw_bg_sprite(5, cloud1_x, CLOUD_SPRITE, CLOUD_H, CLOUD_W, COLOR_GROUND);
+    draw_bg_sprite(7, cloud2_x, CLOUD_SPRITE, CLOUD_H, CLOUD_W, COLOR_GROUND);
+    draw_bg_sprite(4, cloud3_x, CLOUD_SPRITE, CLOUD_H, CLOUD_W, COLOR_GROUND);
 
     // Draw Ground
     attron(COLOR_PAIR(COLOR_GROUND));
